@@ -250,7 +250,18 @@ struct ReviewerStack: View {
         HStack(spacing: -5) {
             ForEach(people, id: \.login) { reviewer in
                 AvatarView(url: reviewer.avatarURL, login: reviewer.login, size: 16)
-                    .overlay(Circle().strokeBorder(reviewer.ringColor, lineWidth: 1.5))
+                    .overlay(Circle().strokeBorder(reviewer.ringColor, lineWidth: reviewer.state == "APPROVED" ? 2 : 1.5))
+                    .shadow(color: reviewer.state == "APPROVED" ? Palette.pass.opacity(0.7) : .clear, radius: 3)
+                    .overlay(alignment: .bottomTrailing) {
+                        if reviewer.state == "APPROVED" {
+                            Image(systemName: "checkmark.circle.fill")
+                                .font(.system(size: 9, weight: .bold))
+                                .foregroundStyle(.white, Palette.pass)
+                                .background(Circle().fill(Color(nsColor: .windowBackgroundColor)).padding(1))
+                                .offset(x: 3, y: 3)
+                        }
+                    }
+                    .zIndex(reviewer.state == "APPROVED" ? 1 : 0)
                     .help("@\(reviewer.login) \(reviewer.stateLabel)")
             }
             if pr.reviewers.count > 4 {
