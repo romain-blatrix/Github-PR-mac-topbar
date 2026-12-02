@@ -667,16 +667,19 @@ final class Store: ObservableObject {
 
     func open(_ item: AttentionItem) {
         if let pr = item.pr { markViewed(pr) }
+        MenuBarPanel.close()
         NSWorkspace.shared.open(item.url)
         if item.section == .mentions { dismiss(item) }
     }
 
     func open(_ pr: PullRequest) {
         markViewed(pr)
+        MenuBarPanel.close()
         NSWorkspace.shared.open(pr.url)
     }
 
     func open(_ url: URL) {
+        MenuBarPanel.close()
         NSWorkspace.shared.open(url)
     }
 

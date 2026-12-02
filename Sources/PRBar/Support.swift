@@ -235,6 +235,16 @@ enum MenuBarPanel {
     }
 }
 
+extension MenuBarPanel {
+    /// Closes the panel if it's currently showing.
+    static func close() {
+        let isShowing = NSApp.windows.contains {
+            $0 is NSPanel && $0.isVisible && !String(describing: type(of: $0)).contains("StatusBarWindow")
+        }
+        if isShowing { toggle() }
+    }
+}
+
 extension NSView {
     /// Depth-first search of this view and its subviews.
     func firstDescendant<T: NSView>(of type: T.Type, where predicate: (T) -> Bool) -> T? {
