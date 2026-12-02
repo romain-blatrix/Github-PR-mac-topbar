@@ -238,10 +238,11 @@ enum MenuBarPanel {
 extension MenuBarPanel {
     /// Closes the panel if it's currently showing.
     static func close() {
-        let isShowing = NSApp.windows.contains {
-            $0 is NSPanel && $0.isVisible && !String(describing: type(of: $0)).contains("StatusBarWindow")
+        for window in NSApp.windows where window.isVisible && window is NSPanel {
+            let name = String(describing: type(of: window))
+            if name.contains("StatusBarWindow") { continue }
+            window.orderOut(nil)
         }
-        if isShowing { toggle() }
     }
 }
 
