@@ -447,6 +447,7 @@ private struct PRRow: View {
         let login = store.viewer?.login ?? ""
         let selected = store.selectedID == pr.id
         let expanded = store.expanded.contains(pr.id)
+        let newComments = pr.isAuthored(by: login) ? store.newComments(on: pr) : 0
 
         HoverRow(hovering: $hover.value, selected: selected, rail: Self.rail(for: pr, login: login),
                  actions: AnyView(QuickActions(pr: pr))) {
@@ -492,7 +493,15 @@ private struct PRRow: View {
                         ReviewBadge(pr: pr)
                         CIBadge(pr: pr, showCount: true)
                         DiffStat(pr: pr)
-                        if pr.commentCount > 0 {
+                        if newComments > 0 {
+                            HStack(spacing: 2) {
+                                Image(systemName: "bubble.left.fill")
+                                Text("\(newComments) new")
+                            }
+                            .monospacedDigit()
+                            .foregroundStyle(Palette.accent)
+                            .help("\(newComments) new comment\(newComments == 1 ? "" : "s") since you last opened this PR")
+                        } else if pr.commentCount > 0 {
                             HStack(spacing: 2) {
                                 Image(systemName: "bubble.left")
                                 Text("\(pr.commentCount)")

@@ -285,6 +285,10 @@ enum Queries {
       repository { nameWithOwner }
       author { login avatarUrl(size: 64) }
       comments { totalCount }
+      recentComments: comments(last: 10) { nodes { createdAt author { login } } }
+      reviewThreads(last: 20) {
+        nodes { comments(last: 5) { nodes { createdAt author { login } } } }
+      }
       labels(first: 6) { nodes { name color } }
       reviewRequests(first: 20) {
         nodes { requestedReviewer { __typename ... on User { login } ... on Team { slug } } }
@@ -432,6 +436,8 @@ struct PRNode: Decodable {
     let repository: RepositoryName
     let author: ActorNode?
     let comments: Count
+    let recentComments: Connection<CommentNode>?
+    let reviewThreads: Connection<ThreadNode>?
     let labels: Connection<LabelNode>?
     let reviewRequests: Connection<ReviewRequestNode>
     let latestOpinionatedReviews: Connection<ReviewNode>
@@ -450,6 +456,15 @@ struct PRNode: Decodable {
     struct RequestEventNode: Decodable {
         let createdAt: Date
         let requestedReviewer: ReviewRequestNode.Reviewer?
+    }
+
+    struct CommentNode: Decodable {
+        let createdAt: Date
+        let author: ActorNode?
+    }
+
+    struct ThreadNode: Decodable {
+        let comments: Connection<CommentNode>
     }
 
     struct RepositoryName: Decodable { let nameWithOwner: String }
@@ -570,6 +585,9 @@ struct PRNode: Decodable {
             deletions: deletions,
             branch: headRefName,
             commentCount: comments.totalCount,
+            recentComments: (recentComments?.items ?? []
+                + (reviewThreads?.items ?? []).flatMap { $0.comments.items })
+                .map { CommentEvent(login: $0.author?.login ?? "ghost", createdAt: $0.createdAt) },
             labels: (labels?.items ?? []).map { PRLabel(name: $0.name, color: $0.color) },
             requestedUsers: users,
             requestedTeams: teams,

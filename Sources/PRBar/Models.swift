@@ -57,6 +57,12 @@ struct ReviewEvent: Hashable, Sendable {
     let url: URL?
 }
 
+/// A comment on a PR (conversation or inline), used to spot activity since the viewer last looked.
+struct CommentEvent: Hashable, Sendable {
+    let login: String
+    let createdAt: Date
+}
+
 struct PRLabel: Hashable, Sendable {
     let name: String
     let color: String
@@ -79,6 +85,8 @@ struct PullRequest: Identifiable, Hashable, Sendable {
     let deletions: Int
     let branch: String
     let commentCount: Int
+    /// The most recent conversation and inline review comments.
+    let recentComments: [CommentEvent]
     let labels: [PRLabel]
     let requestedUsers: [String]
     let requestedTeams: [String]
@@ -90,6 +98,13 @@ struct PullRequest: Identifiable, Hashable, Sendable {
     let reviewRequestedAt: [String: Date]
     /// Latest review per reviewer, including comment-only reviews.
     let reviewEvents: [ReviewEvent]
+
+    /// Comments by people other than `login` posted after `date`.
+    func newComments(since date: Date, excluding login: String) -> Int {
+        recentComments.filter {
+            $0.createdAt > date && $0.login.caseInsensitiveCompare(login) != .orderedSame
+        }.count
+    }
 
     var repoShortName: String { repo.split(separator: "/").last.map(String.init) ?? repo }
     var failedChecks: [Check] { checks.filter { $0.state == .failure } }

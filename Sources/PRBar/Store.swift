@@ -29,6 +29,7 @@ final class Store: ObservableObject {
         static let notifyStatus = "notifyMyPRStatus"
         static let seenReviews = "seenReviewKeys"
         static let reviewsSeeded = "reviewsSeeded"
+        static let lastViewed = "prLastViewed"
     }
 
     // MARK: UI state
@@ -118,6 +119,9 @@ final class Store: ObservableObject {
         didSet { defaults.set(notifyMyPRStatus, forKey: Keys.notifyStatus) }
     }
 
+    /// When each PR was last opened (or first seen), by PR id. Comments after this count as new.
+    @Published private(set) var lastViewed: [String: Date]
+
     private let defaults = UserDefaults.standard
     private var useCLI: Bool
     private var storedToken: String?
@@ -162,6 +166,8 @@ final class Store: ObservableObject {
         notifyReviewsOnMyPRs = d.object(forKey: Keys.notifyReviews) as? Bool ?? true
         notifyMyPRStatus = d.object(forKey: Keys.notifyStatus) as? Bool ?? true
         seenReviews = Set(d.stringArray(forKey: Keys.seenReviews) ?? [])
+        lastViewed = (d.dictionary(forKey: Keys.lastViewed) as? [String: Double] ?? [:])
+            .mapValues { Date(timeIntervalSince1970: $0) }
 
         wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
@@ -410,6 +416,7 @@ final class Store: ObservableObject {
 
             lastError = nil
             lastUpdated = Date()
+            baselineViewed(Array(prs.values.joined()) + inbox.mine + inbox.reviews)
             notifyAboutNewItems()
             notifyAboutNewReviews(on: inbox.mine, login: login)
         } catch GitHubError.unauthorized {
@@ -626,12 +633,46 @@ final class Store: ObservableObject {
 
     // MARK: Actions
 
+    /// Number of comments from others on a PR since it was last opened.
+    func newComments(on pr: PullRequest) -> Int {
+        guard let seen = lastViewed[pr.id], let login = viewer?.login else { return 0 }
+        return pr.newComments(since: seen, excluding: login)
+    }
+
+    func markViewed(_ pr: PullRequest) {
+        lastViewed[pr.id] = Date()
+        saveLastViewed()
+    }
+
+    /// PRs met for the first time count as viewed at creation (or now, on the very first run),
+    /// so only comments that arrive afterwards show up as new.
+    private func baselineViewed(_ prs: [PullRequest]) {
+        let firstRun = defaults.object(forKey: Keys.lastViewed) == nil
+        var changed = false
+        for pr in prs where lastViewed[pr.id] == nil {
+            lastViewed[pr.id] = firstRun ? Date() : pr.createdAt
+            changed = true
+        }
+        if lastViewed.count > 1000 {
+            let live = Set(prs.map(\.id))
+            lastViewed = lastViewed.filter { live.contains($0.key) }
+            changed = true
+        }
+        if changed { saveLastViewed() }
+    }
+
+    private func saveLastViewed() {
+        defaults.set(lastViewed.mapValues(\.timeIntervalSince1970), forKey: Keys.lastViewed)
+    }
+
     func open(_ item: AttentionItem) {
+        if let pr = item.pr { markViewed(pr) }
         NSWorkspace.shared.open(item.url)
         if item.section == .mentions { dismiss(item) }
     }
 
     func open(_ pr: PullRequest) {
+        markViewed(pr)
         NSWorkspace.shared.open(pr.url)
     }
 
