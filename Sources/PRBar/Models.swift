@@ -181,6 +181,8 @@ struct Mention: Hashable, Sendable {
     let actor: String?
     let actorAvatarURL: URL?
     let snippet: String?
+    /// Team handles mentioned in the comment, like "acme/web-core".
+    let teams: [String]
 }
 
 // MARK: - Inbox
@@ -259,6 +261,8 @@ struct AttentionItem: Identifiable, Hashable, Sendable {
     let actorAvatarURL: URL?
     let snippet: String?
     let notificationThreadID: String?
+    /// Teams involved, for team review requests ("web-core") and team mentions ("acme/web-core").
+    let teams: [String]
     /// For review requests: when the viewer's review was requested.
     let waitingSince: Date?
 
@@ -290,6 +294,11 @@ struct AttentionItem: Identifiable, Hashable, Sendable {
         return number.map { "\(short) #\($0)" } ?? short
     }
 
+    /// "@web-core" or "@web-core, @design", or nil when no team is involved.
+    var teamHandles: String? {
+        teams.isEmpty ? nil : teams.map { "@" + $0 }.joined(separator: ", ")
+    }
+
     var avatarLogin: String { actor ?? pr?.author ?? "?" }
     var avatarURL: URL? { actorAvatarURL ?? (actor == nil ? pr?.authorAvatarURL : nil) }
 
@@ -298,13 +307,16 @@ struct AttentionItem: Identifiable, Hashable, Sendable {
         switch reasons.first ?? .mentioned {
         case .reviewRequested: return "Review requested" + by
         case .reReviewRequested: return "Re-review requested" + by
-        case .teamReviewRequested: return "Team review requested" + by
+        case .teamReviewRequested:
+            return (teamHandles.map { "Review requested from \($0)" } ?? "Team review requested") + by
         case .changesRequested: return "Changes requested" + by
         case .ciFailing: return "CI is failing on your PR"
         case .conflicts: return "Your PR has merge conflicts"
         case .readyToMerge: return "Your PR is ready to merge"
         case .mentioned: return actor.map { "@\($0) mentioned you" } ?? "You were mentioned"
-        case .teamMentioned: return actor.map { "@\($0) mentioned your team" } ?? "Your team was mentioned"
+        case .teamMentioned:
+            let team = teamHandles ?? "your team"
+            return actor.map { "@\($0) mentioned \(team)" } ?? "\(team.prefix(1).uppercased() + team.dropFirst()) was mentioned"
         }
     }
 }

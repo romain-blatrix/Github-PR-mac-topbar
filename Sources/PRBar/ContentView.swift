@@ -239,6 +239,11 @@ private struct AttentionRow: View {
                         if let actor = item.actor {
                             Text("@\(actor)")
                         }
+                        if let teams = item.teamHandles {
+                            Text("for \(teams)")
+                                .foregroundStyle(Palette.accent)
+                                .help("Reached you through your team")
+                        }
                         Spacer(minLength: 4)
                         if let pr = item.pr {
                             ReviewBadge(pr: pr)

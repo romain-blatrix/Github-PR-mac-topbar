@@ -24,6 +24,7 @@ final class Store: ObservableObject {
         static let countMine = "menuBarCountsMyPRs"
         static let notifyRequests = "notifyReviewRequests"
         static let notifyMentions = "notifyMentions"
+        static let notifyTeams = "notifyTeamActivity"
         static let notifyReviews = "notifyReviewsOnMyPRs"
         static let notifyStatus = "notifyMyPRStatus"
         static let seenReviews = "seenReviewKeys"
@@ -106,6 +107,10 @@ final class Store: ObservableObject {
     @Published var notifyMentions: Bool {
         didSet { defaults.set(notifyMentions, forKey: Keys.notifyMentions) }
     }
+    /// Review requests and @mentions that reach you through one of your teams.
+    @Published var notifyTeams: Bool {
+        didSet { defaults.set(notifyTeams, forKey: Keys.notifyTeams) }
+    }
     @Published var notifyReviewsOnMyPRs: Bool {
         didSet { defaults.set(notifyReviewsOnMyPRs, forKey: Keys.notifyReviews) }
     }
@@ -129,6 +134,7 @@ final class Store: ObservableObject {
     private var toastTask: Task<Void, Never>?
     private var seenReviews: Set<String>
     private var notificationsLastModified: String?
+    private var notificationsCheckedAt: Date?
     private var checkInterval: Int = 60
 
     let ghAvailable = GHCLI.path != nil
@@ -152,6 +158,7 @@ final class Store: ObservableObject {
         menuBarCountsMyPRs = d.object(forKey: Keys.countMine) as? Bool ?? false
         notifyReviewRequests = d.object(forKey: Keys.notifyRequests) as? Bool ?? true
         notifyMentions = d.object(forKey: Keys.notifyMentions) as? Bool ?? true
+        notifyTeams = d.object(forKey: Keys.notifyTeams) as? Bool ?? true
         notifyReviewsOnMyPRs = d.object(forKey: Keys.notifyReviews) as? Bool ?? true
         notifyMyPRStatus = d.object(forKey: Keys.notifyStatus) as? Bool ?? true
         seenReviews = Set(d.stringArray(forKey: Keys.seenReviews) ?? [])
@@ -316,7 +323,10 @@ final class Store: ObservableObject {
     private func notificationsChanged() async -> Bool {
         guard liveUpdatesAvailable, viewer != nil, let token = currentToken else { return false }
         do {
-            let check = try await GitHubClient(token: token).checkNotifications(ifModifiedSince: notificationsLastModified)
+            let previousCheck = notificationsCheckedAt
+            notificationsCheckedAt = Date()
+            let check = try await GitHubClient(token: token).checkNotifications(
+                ifModifiedSince: notificationsLastModified, relevantSince: previousCheck)
             notificationsLastModified = check.lastModified
             if let interval = check.pollInterval { checkInterval = max(30, interval) }
             return check.changed
@@ -482,6 +492,7 @@ final class Store: ObservableObject {
                 id: "review-\(pr.id)", section: .reviews, reasons: [reason],
                 title: pr.title, repo: pr.repo, number: pr.number, url: pr.url, updatedAt: pr.updatedAt,
                 pr: pr, actor: pr.author, actorAvatarURL: pr.authorAvatarURL, snippet: nil, notificationThreadID: nil,
+                teams: direct ? [] : pr.requestedTeams,
                 waitingSince: pr.requestTime(for: login)
             ))
         }
@@ -501,6 +512,7 @@ final class Store: ObservableObject {
                 id: "mine-\(pr.id)", section: .yourPRs, reasons: reasons,
                 title: pr.title, repo: pr.repo, number: pr.number, url: pr.url, updatedAt: pr.updatedAt,
                 pr: pr, actor: requester?.login, actorAvatarURL: requester?.avatarURL, snippet: nil, notificationThreadID: nil,
+                teams: [],
                 waitingSince: nil
             ))
         }
@@ -512,6 +524,7 @@ final class Store: ObservableObject {
                 title: mention.title, repo: mention.repo, number: mention.number, url: mention.url,
                 updatedAt: mention.updatedAt, pr: nil, actor: mention.actor, actorAvatarURL: mention.actorAvatarURL,
                 snippet: mention.snippet, notificationThreadID: mention.threadID,
+                teams: mention.teams,
                 waitingSince: nil
             ))
         }
@@ -557,8 +570,12 @@ final class Store: ObservableObject {
 
     private func shouldNotify(_ item: AttentionItem) -> Bool {
         switch item.section {
-        case .reviews: return notifyReviewRequests
-        case .mentions: return notifyMentions
+        case .reviews:
+            if item.reasons.contains(.teamReviewRequested) { return notifyReviewRequests && notifyTeams }
+            return notifyReviewRequests
+        case .mentions:
+            if item.reasons.contains(.teamMentioned) { return notifyMentions && notifyTeams }
+            return notifyMentions
         case .yourPRs:
             // Changes requested is announced by the review notification itself.
             return notifyMyPRStatus && item.reasons.contains { $0 != .changesRequested }
@@ -826,6 +843,7 @@ final class Store: ObservableObject {
 
     private func resetSession() {
         notificationsLastModified = nil
+        notificationsCheckedAt = nil
         liveUpdatesAvailable = true
         viewer = nil
         cachedCLIToken = nil

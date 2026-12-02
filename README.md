@@ -64,12 +64,12 @@ Each row shows review status, reviewers, CI status, diff size and labels. Expand
 ## Notifications and updates
 
 Native macOS notifications, each switchable in Settings:
-- review requested or re-requested
-- mentioned in a comment (personal or team)
+- review requested or re-requested, including requests sent to one of your teams
+- mentioned in a comment, including team handles like `@acme/web-core`
 - new review on one of your PRs: approved, changes requested or commented
 - CI failing, conflicts or ready to merge on your PRs
 
-Clicking a notification opens the PR. The first refresh after install only records what already exists, so you aren't flooded.
+Team notifications name the team ("Review requested from @web-core", "@alice mentioned @acme/web-core") and have their own switch, since busy teams can be noisy. Clicking a notification opens the PR. The first refresh after install only records what already exists, so you aren't flooded.
 
 PRBar checks your GitHub notifications every minute with a conditional request. When nothing changed, GitHub answers "not modified" and the check doesn't count against your rate limit. As soon as something new arrives, PRBar runs a full refresh, so you hear about it within about a minute. A full refresh also runs every 5 minutes (configurable) to catch CI and repository changes.
 

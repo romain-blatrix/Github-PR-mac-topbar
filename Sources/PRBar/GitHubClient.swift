@@ -77,7 +77,7 @@ struct GitHubClient: Sendable {
 
     /// Unread @mentions (personal and team) from the notifications inbox.
     func fetchMentions(login: String) async throws -> [Mention] {
-        let threads = try await rest("/notifications?participating=true&per_page=50", as: [NotificationThread].self)
+        let threads = try await rest("/notifications?per_page=50", as: [NotificationThread].self)
         let relevant = threads.filter {
             $0.unread
                 && ["mention", "team_mention"].contains($0.reason)
@@ -107,8 +107,16 @@ struct GitHubClient: Sendable {
 
     /// Asks GitHub whether the notifications inbox changed, with a conditional request.
     /// A "not modified" (304) answer doesn't count against the rate limit, so this can run every minute.
-    func checkNotifications(ifModifiedSince: String?) async throws -> NotificationsCheck {
-        let url = URL(string: Self.api.absoluteString + "/notifications?participating=true&per_page=1")!
+    /// Notification reasons that can change what PRBar shows. Activity on repositories you merely
+    /// watch also updates the inbox, but doesn't need a refresh.
+    static let relevantReasons: Set<String> = [
+        "review_requested", "mention", "team_mention", "author", "ci_activity", "assign",
+    ]
+
+    /// - Parameter relevantSince: when the previous check ran. A change only counts when a thread
+    ///   with a relevant reason was updated after it.
+    func checkNotifications(ifModifiedSince: String?, relevantSince: Date?) async throws -> NotificationsCheck {
+        let url = URL(string: Self.api.absoluteString + "/notifications?per_page=30")!
         var request = request(url, method: "GET")
         if let ifModifiedSince { request.setValue(ifModifiedSince, forHTTPHeaderField: "If-Modified-Since") }
 
@@ -121,8 +129,14 @@ struct GitHubClient: Sendable {
         case 304:
             return NotificationsCheck(changed: false, lastModified: ifModifiedSince, pollInterval: pollInterval)
         case 200..<300:
+            var changed = ifModifiedSince != nil
+            if changed, let relevantSince,
+               let threads = try? Self.restDecoder.decode([NotificationThread].self, from: data) {
+                let cutoff = relevantSince.addingTimeInterval(-30) // allow for clock differences
+                changed = threads.contains { Self.relevantReasons.contains($0.reason) && $0.updatedAt > cutoff }
+            }
             return NotificationsCheck(
-                changed: ifModifiedSince != nil,
+                changed: changed,
                 lastModified: http.value(forHTTPHeaderField: "Last-Modified") ?? ifModifiedSince,
                 pollInterval: pollInterval
             )
@@ -148,6 +162,7 @@ struct GitHubClient: Sendable {
         var actor: String?
         var avatar: URL?
         var snippet: String?
+        var teamHandles: [String] = []
 
         // The latest comment is usually the one that mentioned us. If there is none, the mention is in the PR/issue body.
         if let source = thread.subject.latestCommentUrl ?? thread.subject.url,
@@ -159,6 +174,7 @@ struct GitHubClient: Sendable {
                 actor = comment.user?.login
                 avatar = comment.user?.avatarUrl
                 snippet = Self.snippet(body)
+                if thread.reason == "team_mention" { teamHandles = Self.teamHandles(in: body) }
             }
         }
 
@@ -172,8 +188,21 @@ struct GitHubClient: Sendable {
             updatedAt: thread.updatedAt,
             actor: actor,
             actorAvatarURL: avatar,
-            snippet: snippet
+            snippet: snippet,
+            teams: teamHandles
         )
+    }
+
+    /// Team handles in a comment, like "@acme/web-core", without the "@".
+    static func teamHandles(in body: String) -> [String] {
+        guard let regex = try? NSRegularExpression(pattern: "(?<![\\w@])@([A-Za-z0-9-]+/[A-Za-z0-9_.-]+)") else { return [] }
+        let range = NSRange(body.startIndex..., in: body)
+        var seen = Set<String>()
+        return regex.matches(in: body, range: range).compactMap { match in
+            guard let handleRange = Range(match.range(at: 1), in: body) else { return nil }
+            let handle = String(body[handleRange]).trimmingCharacters(in: CharacterSet(charactersIn: "."))
+            return seen.insert(handle.lowercased()).inserted ? handle : nil
+        }
     }
 
     static func htmlURL(fromAPI string: String?) -> URL? {
