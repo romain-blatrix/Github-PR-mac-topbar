@@ -48,8 +48,8 @@ private struct HeaderView: View {
         HStack(spacing: 10) {
             Picker("", selection: $store.tab) {
                 Text(inboxTitle).tag(Store.Tab.inbox)
-                Text("Participated").tag(Store.Tab.participated)
                 Text("Mine").tag(Store.Tab.mine)
+                Text("Participated").tag(Store.Tab.participated)
                 ForEach(store.repos, id: \.self) { repo in
                     Text(repo.split(separator: "/").last.map(String.init) ?? repo).tag(Store.Tab.repo(repo))
                 }
@@ -192,6 +192,26 @@ private struct InboxView: View {
     }
 }
 
+/// The PR's head branch, in monospace under the title.
+private struct BranchLine: View {
+    let branch: String
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(systemName: "arrow.triangle.branch").font(.system(size: 9))
+            Text(branch)
+                .font(.system(size: 10.5, design: .monospaced))
+                .lineLimit(1)
+                .truncationMode(.middle)
+        }
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 6)
+        .padding(.vertical, 2)
+        .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Color.primary.opacity(0.15), lineWidth: 1))
+        .help(branch)
+    }
+}
+
 private struct AttentionRow: View {
     let item: AttentionItem
     @EnvironmentObject private var store: Store
@@ -232,6 +252,10 @@ private struct AttentionRow: View {
                             .font(.system(size: 12))
                             .foregroundStyle(.secondary)
                             .lineLimit(expanded ? 6 : 2)
+                    }
+
+                    if let pr = item.pr {
+                        BranchLine(branch: pr.branch)
                     }
 
                     if let pr = item.pr, item.reasons.contains(.ciFailing) {
@@ -489,6 +513,8 @@ private struct PRRow: View {
                         }
                     }
                     .lineLimit(1)
+
+                    BranchLine(branch: pr.branch)
 
                     if pr.ci == .failure {
                         FailingChecksLine(pr: pr)
