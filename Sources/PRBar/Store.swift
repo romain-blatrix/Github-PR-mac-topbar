@@ -4,7 +4,7 @@ import Carbon
 
 @MainActor
 final class Store: ObservableObject {
-    enum Tab: Hashable { case inbox, mine, repo(String) }
+    enum Tab: Hashable { case inbox, participated, mine, repo(String) }
     enum TokenSource { case none, keychain, cli }
 
     private enum Keys {
@@ -63,6 +63,7 @@ final class Store: ObservableObject {
     @Published private(set) var repoPRs: [String: [PullRequest]] = [:]
     /// The viewer's open PRs across all repositories; nil until the first load.
     @Published private(set) var myPRs: [PullRequest]?
+    @Published private(set) var participatedPRs: [PullRequest]?
     @Published private(set) var repoErrors: [String: String] = [:]
     @Published private(set) var viewer: Viewer?
     @Published private(set) var isLoading = false
@@ -218,6 +219,7 @@ final class Store: ObservableObject {
     func prs(for tab: Tab) -> [PullRequest]? {
         switch tab {
         case .inbox: return nil
+        case .participated: return participatedPRs
         case .mine: return myPRs
         case .repo(let repo): return repoPRs[repo]
         }
@@ -226,9 +228,24 @@ final class Store: ObservableObject {
     /// Sections for a list tab. Mine gets its own section ids so its collapsed state
     /// (drafts open) stays separate from the repository tabs (drafts collapsed).
     func listSections(for tab: Tab) -> [PRSectionData] {
+        if tab == .participated { return participatedSections(participatedPRs ?? []) }
         let sections = repoSections(prs(for: tab) ?? [])
         guard tab == .mine else { return sections }
         return sections.map { PRSectionData(id: "mine-" + $0.id, title: $0.title, prs: $0.prs) }
+    }
+
+    /// PRs the viewer reviewed: the ones not approved yet first, then the approved ones still open.
+    private func participatedSections(_ list: [PullRequest]) -> [PRSectionData] {
+        let login = viewer?.login ?? ""
+        let prs = sortedForDisplay(filtered(list, login: login))
+        func approved(_ pr: PullRequest) -> Bool {
+            pr.reviews.contains { $0.login.caseInsensitiveCompare(login) == .orderedSame && $0.state == "APPROVED" }
+        }
+        let groups = [
+            PRSectionData(id: "participated-open", title: "Not approved yet", prs: prs.filter { !approved($0) }),
+            PRSectionData(id: "participated-approved", title: "Approved by you, not merged", prs: prs.filter(approved)),
+        ]
+        return groups.filter { !$0.prs.isEmpty }
     }
 
     private func repoSections(_ list: [PullRequest]) -> [PRSectionData] {
@@ -291,7 +308,7 @@ final class Store: ObservableObject {
         switch tab {
         case .inbox:
             return inboxSections.filter { !collapsedSections.contains($0.id) }.flatMap { $0.items.map(\.id) }
-        case .mine, .repo:
+        case .participated, .mine, .repo:
             return listSections(for: tab).filter { !collapsedSections.contains($0.id) }.flatMap { $0.prs.map(\.id) }
         }
     }
@@ -412,11 +429,12 @@ final class Store: ObservableObject {
             lastReviews = inbox.reviews
             lastMine = inbox.mine
             myPRs = inbox.mine
+            participatedPRs = inbox.participated
             rebuild()
 
             lastError = nil
             lastUpdated = Date()
-            baselineViewed(Array(prs.values.joined()) + inbox.mine + inbox.reviews)
+            baselineViewed(Array(prs.values.joined()) + inbox.mine + inbox.reviews + inbox.participated)
             notifyAboutNewItems()
             notifyAboutNewReviews(on: inbox.mine, login: login)
         } catch GitHubError.unauthorized {
@@ -738,7 +756,7 @@ final class Store: ObservableObject {
 
         if modifiers == .command {
             if let characters = event.charactersIgnoringModifiers, let number = Int(characters), number >= 1 {
-                let tabs: [Tab] = [.inbox, .mine] + repos.map { Tab.repo($0) }
+                let tabs: [Tab] = [.inbox, .participated, .mine] + repos.map { Tab.repo($0) }
                 if number <= tabs.count { tab = tabs[number - 1] }
                 return true
             }
@@ -811,7 +829,7 @@ final class Store: ObservableObject {
         switch tab {
         case .inbox:
             if let item = attention.first(where: { $0.id == id }) { return (item, item.pr) }
-        case .mine, .repo:
+        case .participated, .mine, .repo:
             if let pr = prs(for: tab)?.first(where: { $0.id == id }) { return (nil, pr) }
         }
         return (nil, nil)
@@ -895,6 +913,7 @@ final class Store: ObservableObject {
         items = []
         repoPRs = [:]
         myPRs = nil
+        participatedPRs = nil
         repoErrors = [:]
         lastError = nil
         lastUpdated = nil

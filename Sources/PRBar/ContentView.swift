@@ -18,6 +18,8 @@ struct ContentView: View {
                         switch store.tab {
                         case .inbox:
                             InboxView()
+                        case .participated:
+                            PRListView(source: .participated).id("participated")
                         case .mine:
                             PRListView(source: .mine).id("mine")
                         case .repo(let repo):
@@ -46,6 +48,7 @@ private struct HeaderView: View {
         HStack(spacing: 10) {
             Picker("", selection: $store.tab) {
                 Text(inboxTitle).tag(Store.Tab.inbox)
+                Text("Participated").tag(Store.Tab.participated)
                 Text("Mine").tag(Store.Tab.mine)
                 ForEach(store.repos, id: \.self) { repo in
                     Text(repo.split(separator: "/").last.map(String.init) ?? repo).tag(Store.Tab.repo(repo))
@@ -132,6 +135,7 @@ private struct FooterView: View {
     private var githubURL: URL {
         switch store.tab {
         case .inbox: return URL(string: "https://github.com/pulls/review-requested")!
+        case .participated: return URL(string: "https://github.com/pulls?q=is%3Aopen+is%3Apr+reviewed-by%3A%40me+-author%3A%40me")!
         case .mine: return URL(string: "https://github.com/pulls")!
         case .repo(let repo): return URL(string: "https://github.com/\(repo)/pulls")!
         }
@@ -317,7 +321,7 @@ private struct PRListView: View {
                                 Section {
                                     if !collapsed {
                                         ForEach(section.prs) { pr in
-                                            PRRow(pr: pr, showsRepo: source == .mine).id(pr.id)
+                                            PRRow(pr: pr, showsRepo: source == .mine || source == .participated).id(pr.id)
                                         }
                                     }
                                 } header: {
@@ -347,6 +351,7 @@ private struct PRListView: View {
     private var emptyMessage: String {
         if !store.repoQuery.isEmpty { return "Nothing matches “\(store.repoQuery)”." }
         if source == .mine && store.repoFilter == .all { return "You have no open pull requests." }
+        if source == .participated && store.repoFilter == .all { return "You have no open pull requests you reviewed." }
         return "No open pull requests match this filter."
     }
 }

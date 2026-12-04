@@ -43,14 +43,15 @@ struct GitHubClient: Sendable {
     }
 
     /// PRs waiting for the viewer's review, and the viewer's own open PRs.
-    func fetchInbox(login: String) async throws -> (reviews: [PullRequest], mine: [PullRequest]) {
+    func fetchInbox(login: String) async throws -> (reviews: [PullRequest], mine: [PullRequest], participated: [PullRequest]) {
         let variables: [String: Any] = [
             "login": login,
             "reviewQuery": "is:pr is:open archived:false review-requested:@me",
             "mineQuery": "is:pr is:open archived:false author:@me",
+            "participatedQuery": "is:pr is:open archived:false reviewed-by:@me -author:@me",
         ]
         let (data, _) = try await graphQL(Queries.inbox, variables: variables, as: InboxData.self)
-        return (data.reviews.pullRequests, data.mine.pullRequests)
+        return (data.reviews.pullRequests, data.mine.pullRequests, data.participated.pullRequests)
     }
 
     /// All open PRs of a repository, most recently updated first (up to 200).
@@ -330,9 +331,10 @@ enum Queries {
     static let viewer = "query { viewer { login avatarUrl(size: 64) } }"
 
     static let inbox = """
-    query Inbox($login: String!, $reviewQuery: String!, $mineQuery: String!) {
+    query Inbox($login: String!, $reviewQuery: String!, $mineQuery: String!, $participatedQuery: String!) {
       reviews: search(query: $reviewQuery, type: ISSUE, first: 50) { nodes { ... on PullRequest { ...PRFields } } }
       mine: search(query: $mineQuery, type: ISSUE, first: 50) { nodes { ... on PullRequest { ...PRFields } } }
+      participated: search(query: $participatedQuery, type: ISSUE, first: 50) { nodes { ... on PullRequest { ...PRFields } } }
     }
     """ + "\n" + prFields
 
@@ -395,6 +397,7 @@ struct ActorNode: Decodable {
 private struct InboxData: Decodable {
     let reviews: SearchConnection
     let mine: SearchConnection
+    let participated: SearchConnection
 }
 
 private struct SearchConnection: Decodable {
