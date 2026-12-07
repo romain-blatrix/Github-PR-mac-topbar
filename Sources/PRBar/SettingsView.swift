@@ -93,6 +93,7 @@ struct SettingsView: View {
                     Group {
                         Toggle("Review requested or re-requested", isOn: $store.notifyReviewRequests)
                         Toggle("Mentioned in a comment", isOn: $store.notifyMentions)
+                        Toggle("Reply to a comment I wrote", isOn: $store.notifyReplies)
                         Toggle("Include requests and mentions for my teams", isOn: $store.notifyTeams)
                         Toggle("New review on my PRs", isOn: $store.notifyReviewsOnMyPRs)
                         Toggle("CI failing, conflicts or ready to merge on my PRs", isOn: $store.notifyMyPRStatus)

@@ -81,17 +81,19 @@ struct GitHubClient: Sendable {
         let threads = try await rest("/notifications?per_page=50", as: [NotificationThread].self)
         let relevant = threads.filter {
             $0.unread
-                && ["mention", "team_mention"].contains($0.reason)
+                && ["mention", "team_mention", "comment"].contains($0.reason)
                 && ["PullRequest", "Issue"].contains($0.subject.type)
         }
         let capped = Array(relevant.prefix(20))
 
-        return await withTaskGroup(of: (Int, Mention).self) { group in
+        return await withTaskGroup(of: (Int, Mention?).self) { group in
             for (index, thread) in capped.enumerated() {
                 group.addTask { (index, await self.resolve(thread, login: login)) }
             }
             var results: [(Int, Mention)] = []
-            for await result in group { results.append(result) }
+            for await (index, mention) in group {
+                if let mention { results.append((index, mention)) }
+            }
             return results.sorted { $0.0 < $1.0 }.map(\.1)
         }
     }
@@ -111,7 +113,7 @@ struct GitHubClient: Sendable {
     /// Notification reasons that can change what PRBar shows. Activity on repositories you merely
     /// watch also updates the inbox, but doesn't need a refresh.
     static let relevantReasons: Set<String> = [
-        "review_requested", "mention", "team_mention", "author", "ci_activity", "assign",
+        "review_requested", "mention", "team_mention", "comment", "author", "ci_activity", "assign",
     ]
 
     /// - Parameter relevantSince: when the previous check ran. A change only counts when a thread
@@ -157,7 +159,8 @@ struct GitHubClient: Sendable {
 
     // MARK: Mentions
 
-    private func resolve(_ thread: NotificationThread, login: String) async -> Mention {
+    /// Returns nil for a "comment" thread (one you took part in) whose latest comment is your own.
+    private func resolve(_ thread: NotificationThread, login: String) async -> Mention? {
         let subjectURL = Self.htmlURL(fromAPI: thread.subject.url)
         var url = subjectURL ?? thread.repository.htmlUrl
         var actor: String?
@@ -170,7 +173,14 @@ struct GitHubClient: Sendable {
            let comment = try? await rest(absoluteURL: source, as: CommentDTO.self) {
             let body = comment.body ?? ""
             let mentionsViewer = body.localizedCaseInsensitiveContains("@" + login)
-            if thread.reason == "team_mention" || mentionsViewer {
+            if thread.reason == "comment" {
+                // A reply in a thread you commented on: only worth surfacing when someone else wrote it.
+                guard let author = comment.user?.login, author.caseInsensitiveCompare(login) != .orderedSame else { return nil }
+                url = comment.htmlUrl ?? url
+                actor = author
+                avatar = comment.user?.avatarUrl
+                snippet = Self.snippet(body)
+            } else if thread.reason == "team_mention" || mentionsViewer {
                 url = comment.htmlUrl ?? url
                 actor = comment.user?.login
                 avatar = comment.user?.avatarUrl

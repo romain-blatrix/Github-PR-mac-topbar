@@ -205,7 +205,7 @@ struct Mention: Hashable, Sendable {
 enum AttentionReason: String, Hashable, Sendable {
     case reviewRequested, reReviewRequested, teamReviewRequested
     case changesRequested, ciFailing, conflicts, readyToMerge
-    case mentioned, teamMentioned
+    case mentioned, teamMentioned, replied
 
     var label: String {
         switch self {
@@ -218,6 +218,7 @@ enum AttentionReason: String, Hashable, Sendable {
         case .readyToMerge: return "Ready to merge"
         case .mentioned: return "Mentioned"
         case .teamMentioned: return "Team mentioned"
+        case .replied: return "New reply"
         }
     }
 
@@ -231,6 +232,7 @@ enum AttentionReason: String, Hashable, Sendable {
         case .conflicts: return "exclamationmark.triangle"
         case .readyToMerge: return "checkmark.seal"
         case .mentioned, .teamMentioned: return "at"
+        case .replied: return "arrowshape.turn.up.left"
         }
     }
 }
@@ -329,6 +331,7 @@ struct AttentionItem: Identifiable, Hashable, Sendable {
         case .conflicts: return "Your PR has merge conflicts"
         case .readyToMerge: return "Your PR is ready to merge"
         case .mentioned: return actor.map { "@\($0) mentioned you" } ?? "You were mentioned"
+        case .replied: return actor.map { "@\($0) replied to your comment" } ?? "New reply to your comment"
         case .teamMentioned:
             let team = teamHandles ?? "your team"
             return actor.map { "@\($0) mentioned \(team)" } ?? "\(team.prefix(1).uppercased() + team.dropFirst()) was mentioned"

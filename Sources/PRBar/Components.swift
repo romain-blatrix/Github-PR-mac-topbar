@@ -48,7 +48,7 @@ extension NSColor {
 extension AttentionReason {
     var tint: Color {
         switch self {
-        case .reviewRequested, .reReviewRequested, .teamReviewRequested, .mentioned, .teamMentioned:
+        case .reviewRequested, .reReviewRequested, .teamReviewRequested, .mentioned, .teamMentioned, .replied:
             return Palette.accent
         case .changesRequested: return Palette.warn
         case .ciFailing, .conflicts: return Palette.fail

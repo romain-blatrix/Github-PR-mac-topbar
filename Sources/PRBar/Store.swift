@@ -24,6 +24,7 @@ final class Store: ObservableObject {
         static let countMine = "menuBarCountsMyPRs"
         static let notifyRequests = "notifyReviewRequests"
         static let notifyMentions = "notifyMentions"
+        static let notifyReplies = "notifyReplies"
         static let notifyTeams = "notifyTeamActivity"
         static let notifyReviews = "notifyReviewsOnMyPRs"
         static let notifyStatus = "notifyMyPRStatus"
@@ -106,6 +107,9 @@ final class Store: ObservableObject {
     @Published var notifyReviewRequests: Bool {
         didSet { defaults.set(notifyReviewRequests, forKey: Keys.notifyRequests) }
     }
+    @Published var notifyReplies: Bool {
+        didSet { defaults.set(notifyReplies, forKey: Keys.notifyReplies) }
+    }
     @Published var notifyMentions: Bool {
         didSet { defaults.set(notifyMentions, forKey: Keys.notifyMentions) }
     }
@@ -163,6 +167,7 @@ final class Store: ObservableObject {
         menuBarCountsMyPRs = d.object(forKey: Keys.countMine) as? Bool ?? false
         notifyReviewRequests = d.object(forKey: Keys.notifyRequests) as? Bool ?? true
         notifyMentions = d.object(forKey: Keys.notifyMentions) as? Bool ?? true
+        notifyReplies = d.object(forKey: Keys.notifyReplies) as? Bool ?? true
         notifyTeams = d.object(forKey: Keys.notifyTeams) as? Bool ?? true
         notifyReviewsOnMyPRs = d.object(forKey: Keys.notifyReviews) as? Bool ?? true
         notifyMyPRStatus = d.object(forKey: Keys.notifyStatus) as? Bool ?? true
@@ -545,7 +550,7 @@ final class Store: ObservableObject {
         for mention in mentions {
             result.append(AttentionItem(
                 id: "mention-\(mention.threadID)", section: .mentions,
-                reasons: [mention.reason == "team_mention" ? .teamMentioned : .mentioned],
+                reasons: [mention.reason == "team_mention" ? .teamMentioned : mention.reason == "comment" ? .replied : .mentioned],
                 title: mention.title, repo: mention.repo, number: mention.number, url: mention.url,
                 updatedAt: mention.updatedAt, pr: nil, actor: mention.actor, actorAvatarURL: mention.actorAvatarURL,
                 snippet: mention.snippet, notificationThreadID: mention.threadID,
@@ -599,6 +604,7 @@ final class Store: ObservableObject {
             if item.reasons.contains(.teamReviewRequested) { return notifyReviewRequests && notifyTeams }
             return notifyReviewRequests
         case .mentions:
+            if item.reasons.contains(.replied) { return notifyReplies }
             if item.reasons.contains(.teamMentioned) { return notifyMentions && notifyTeams }
             return notifyMentions
         case .yourPRs:
