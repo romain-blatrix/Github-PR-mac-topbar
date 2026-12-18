@@ -388,7 +388,7 @@ enum RepoGroup: Int, CaseIterable {
         case .awaiting: return "Awaiting review"
         case .changes: return "Changes requested"
         case .approved: return "Approved"
-        case .drafts: return "Drafts and on hold"
+        case .drafts: return "Drafts and not ready"
         }
     }
 

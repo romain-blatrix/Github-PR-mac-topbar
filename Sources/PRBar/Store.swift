@@ -82,7 +82,7 @@ final class Store: ObservableObject {
     @Published var reposText: String {
         didSet { defaults.set(reposText, forKey: Keys.repos) }
     }
-    /// Labels (comma separated) marking a PR as not ready for review, such as "wip, do not review".
+    /// Labels (comma separated) marking a PR as not ready for review, such as "wip, mirakl/front-core: work in progress".
     /// These PRs are treated like drafts: no review request in the inbox, not "needs review".
     @Published var holdLabelsText: String {
         didSet { defaults.set(holdLabelsText, forKey: Keys.holdLabels); reapplyHoldLabels() }
@@ -659,7 +659,7 @@ final class Store: ObservableObject {
         return candidateIDs
     }
 
-    /// Remembers which PRs are drafts or on hold, and notifies about those that stopped being so.
+    /// Remembers which PRs are drafts or not ready, and notifies about those that stopped being so.
     /// `skipping` holds PRs the inbox just announced (a review request), so they aren't announced twice.
     private func trackReadiness(notify: Bool, skipping: Set<String>) {
         guard let login = viewer?.login else { return }
