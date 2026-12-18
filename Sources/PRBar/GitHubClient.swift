@@ -300,7 +300,7 @@ enum Queries {
       reviewThreads(last: 20) {
         nodes { comments(last: 5) { nodes { createdAt author { login } } } }
       }
-      labels(first: 6) { nodes { name color } }
+      labels(first: 20) { nodes { name color } }
       reviewRequests(first: 20) {
         nodes { requestedReviewer { __typename ... on User { login } ... on Team { slug } } }
       }

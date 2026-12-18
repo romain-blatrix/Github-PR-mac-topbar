@@ -9,6 +9,7 @@ final class Store: ObservableObject {
 
     private enum Keys {
         static let repos = "repos"
+        static let holdLabels = "holdLabels"
         static let interval = "pollInterval"
         static let notifications = "notificationsEnabled"
         static let includeTeam = "includeTeamRequests"
@@ -28,6 +29,8 @@ final class Store: ObservableObject {
         static let notifyTeams = "notifyTeamActivity"
         static let notifyReviews = "notifyReviewsOnMyPRs"
         static let notifyStatus = "notifyMyPRStatus"
+        static let notifyReady = "notifyReadyForReview"
+        static let notReadyKeys = "notReadyKeys"
         static let seenReviews = "seenReviewKeys"
         static let reviewsSeeded = "reviewsSeeded"
         static let lastViewed = "prLastViewed"
@@ -79,6 +82,11 @@ final class Store: ObservableObject {
     @Published var reposText: String {
         didSet { defaults.set(reposText, forKey: Keys.repos) }
     }
+    /// Labels (comma separated) marking a PR as not ready for review, such as "wip, do not review".
+    /// These PRs are treated like drafts: no review request in the inbox, not "needs review".
+    @Published var holdLabelsText: String {
+        didSet { defaults.set(holdLabelsText, forKey: Keys.holdLabels); reapplyHoldLabels() }
+    }
     /// Seconds between full refreshes. In between, a free check on the notifications inbox
     /// triggers a refresh as soon as something new arrives.
     @Published var pollInterval: Int {
@@ -114,6 +122,10 @@ final class Store: ObservableObject {
         didSet { defaults.set(notifyMentions, forKey: Keys.notifyMentions) }
     }
     /// Review requests and @mentions that reach you through one of your teams.
+    /// A draft or held PR you could review (in a followed repository or your inbox) becomes ready.
+    @Published var notifyReadyForReview: Bool {
+        didSet { defaults.set(notifyReadyForReview, forKey: Keys.notifyReady) }
+    }
     @Published var notifyTeams: Bool {
         didSet { defaults.set(notifyTeams, forKey: Keys.notifyTeams) }
     }
@@ -133,6 +145,8 @@ final class Store: ObservableObject {
     private var cachedCLIToken: String?
     private var currentToken: String?
     private var notified: Set<String>
+    /// Ids of PRs that were a draft or held back at the last refresh.
+    private var notReady: Set<String>
     private var lastReviews: [PullRequest] = []
     private var lastMine: [PullRequest] = []
     private var lastMentions: [Mention] = []
@@ -151,6 +165,7 @@ final class Store: ObservableObject {
     init() {
         let d = UserDefaults.standard
         reposText = d.string(forKey: Keys.repos) ?? ""
+        holdLabelsText = d.string(forKey: Keys.holdLabels) ?? ""
         let interval = d.integer(forKey: Keys.interval)
         pollInterval = interval >= 120 ? interval : 300
         notificationsEnabled = d.object(forKey: Keys.notifications) as? Bool ?? true
@@ -168,6 +183,8 @@ final class Store: ObservableObject {
         notifyReviewRequests = d.object(forKey: Keys.notifyRequests) as? Bool ?? true
         notifyMentions = d.object(forKey: Keys.notifyMentions) as? Bool ?? true
         notifyReplies = d.object(forKey: Keys.notifyReplies) as? Bool ?? true
+        notifyReadyForReview = d.object(forKey: Keys.notifyReady) as? Bool ?? true
+        notReady = Set(d.stringArray(forKey: Keys.notReadyKeys) ?? [])
         notifyTeams = d.object(forKey: Keys.notifyTeams) as? Bool ?? true
         notifyReviewsOnMyPRs = d.object(forKey: Keys.notifyReviews) as? Bool ?? true
         notifyMyPRStatus = d.object(forKey: Keys.notifyStatus) as? Bool ?? true
@@ -202,6 +219,43 @@ final class Store: ObservableObject {
     /// Everything that needs attention and hasn't been marked as done.
     var attention: [AttentionItem] {
         items.filter { !dismissed.contains($0.dismissKey) }
+    }
+
+    /// Rules from the settings text: "label" applies everywhere, "owner/repo: label" only to that repository.
+    private var holdRules: [(repo: String?, label: String)] {
+        holdLabelsText.split(separator: ",").compactMap { entry in
+            let text = entry.trimmingCharacters(in: .whitespaces)
+            if let colon = text.firstIndex(of: ":") {
+                let scope = text[..<colon].trimmingCharacters(in: .whitespaces)
+                let label = text[text.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+                if scope.contains("/"), !scope.contains(" "), !label.isEmpty {
+                    return (scope.lowercased(), label)
+                }
+            }
+            return text.isEmpty ? nil : (nil, text)
+        }
+    }
+
+    private func applyHold(_ prs: [PullRequest]) -> [PullRequest] {
+        let rules = holdRules
+        return prs.map { pr in
+            var copy = pr
+            copy.isHeld = rules.contains { rule in
+                (rule.repo == nil || rule.repo == pr.repo.lowercased()) && pr.hasLabel(named: rule.label)
+            }
+            return copy
+        }
+    }
+
+    /// Re-evaluates the stored lists after the label setting changed, without refetching.
+    private func reapplyHoldLabels() {
+        repoPRs = repoPRs.mapValues(applyHold)
+        myPRs = myPRs.map(applyHold)
+        participatedPRs = participatedPRs.map(applyHold)
+        lastReviews = applyHold(lastReviews)
+        lastMine = applyHold(lastMine)
+        rebuild()
+        trackReadiness(notify: false, skipping: []) // a settings change isn't news
     }
 
     var needsOnboarding: Bool { tokenResolved && tokenSource == .none }
@@ -428,19 +482,23 @@ final class Store: ObservableObject {
                     prs[repo] = repoPRs[repo] // keep the last good list
                 }
             }
+            prs = prs.mapValues(applyHold)
             repoPRs = prs
             repoErrors = errors
 
-            lastReviews = inbox.reviews
-            lastMine = inbox.mine
-            myPRs = inbox.mine
-            participatedPRs = inbox.participated
+            let reviews = applyHold(inbox.reviews)
+            let mine = applyHold(inbox.mine)
+            lastReviews = reviews
+            lastMine = mine
+            myPRs = mine
+            participatedPRs = applyHold(inbox.participated)
             rebuild()
 
             lastError = nil
             lastUpdated = Date()
             baselineViewed(Array(prs.values.joined()) + inbox.mine + inbox.reviews + inbox.participated)
-            notifyAboutNewItems()
+            let alreadyAnnounced = notifyAboutNewItems()
+            trackReadiness(notify: true, skipping: alreadyAnnounced)
             notifyAboutNewReviews(on: inbox.mine, login: login)
         } catch GitHubError.unauthorized {
             viewer = nil
@@ -513,7 +571,7 @@ final class Store: ObservableObject {
                                    includeTeam: Bool, includeReady: Bool) -> [AttentionItem] {
         var result: [AttentionItem] = []
 
-        for pr in reviews where !pr.isAuthored(by: login) {
+        for pr in reviews where !pr.isAuthored(by: login) && !pr.isHeld {
             let direct = pr.isReviewRequested(from: login)
             if !direct && !includeTeam { continue }
             let reason: AttentionReason = !direct ? .teamReviewRequested
@@ -532,7 +590,7 @@ final class Store: ObservableObject {
             if pr.reviewDecision == .changesRequested || !pr.changeRequests.isEmpty { reasons.append(.changesRequested) }
             if pr.ci == .failure { reasons.append(.ciFailing) }
             if pr.hasConflicts { reasons.append(.conflicts) }
-            if reasons.isEmpty, includeReady, !pr.isDraft, pr.isApproved,
+            if reasons.isEmpty, includeReady, !pr.isNotReady, pr.isApproved,
                pr.ci == .success || pr.ci == .none, pr.mergeable == "MERGEABLE" {
                 reasons.append(.readyToMerge)
             }
@@ -568,7 +626,8 @@ final class Store: ObservableObject {
 
     // MARK: Notifications
 
-    private func notifyAboutNewItems() {
+    @discardableResult
+    private func notifyAboutNewItems() -> Set<String> {
         let visible = attention
         let keys = Set(visible.map(\.notifyKey))
         let candidates = visible.filter { !notified.contains($0.notifyKey) }
@@ -579,9 +638,10 @@ final class Store: ObservableObject {
         defaults.set(Array(notified), forKey: Keys.notified)
         defaults.set(true, forKey: Keys.seeded)
 
-        guard !firstRun, notificationsEnabled, Notifier.isAvailable else { return }
+        let candidateIDs = Set(candidates.compactMap { $0.pr?.id })
+        guard !firstRun, notificationsEnabled, Notifier.isAvailable else { return candidateIDs }
         let fresh = candidates.filter(shouldNotify)
-        guard !fresh.isEmpty else { return }
+        guard !fresh.isEmpty else { return candidateIDs }
 
         if fresh.count > 4 {
             Notifier.post(
@@ -595,6 +655,40 @@ final class Store: ObservableObject {
                 Notifier.post(id: item.notifyKey, title: item.notificationTitle, subtitle: item.reference,
                               body: item.snippet ?? item.title, url: item.url, imageURL: item.avatarURL)
             }
+        }
+        return candidateIDs
+    }
+
+    /// Remembers which PRs are drafts or on hold, and notifies about those that stopped being so.
+    /// `skipping` holds PRs the inbox just announced (a review request), so they aren't announced twice.
+    private func trackReadiness(notify: Bool, skipping: Set<String>) {
+        guard let login = viewer?.login else { return }
+        var all: [String: PullRequest] = [:]
+        for pr in repoPRs.values.joined() { all[pr.id] = pr }
+        for pr in lastReviews + (participatedPRs ?? []) { all[pr.id] = pr }
+
+        let ready = all.values.filter { pr in
+            notReady.contains(pr.id) && !pr.isNotReady && !pr.isAuthored(by: login)
+                && pr.needsReview(by: login) && !skipping.contains(pr.id)
+        }.sorted { $0.updatedAt > $1.updatedAt }
+
+        // Keep ids of PRs we can't see right now (other lists still loading) rather than forgetting them.
+        notReady = Set(all.values.filter(\.isNotReady).map(\.id)).union(notReady.filter { all[$0] == nil })
+        if notReady.count > 800 { notReady = Set(all.values.filter(\.isNotReady).map(\.id)) }
+        defaults.set(Array(notReady), forKey: Keys.notReadyKeys)
+
+        guard notify, notificationsEnabled, notifyReadyForReview, Notifier.isAvailable, !ready.isEmpty else { return }
+        if ready.count > 4 {
+            Notifier.post(id: "ready-\(Date().timeIntervalSince1970)",
+                          title: "\(ready.count) pull requests are ready for review",
+                          body: ready.prefix(3).map(\.title).joined(separator: "\n"), url: nil)
+            return
+        }
+        for pr in ready {
+            Notifier.post(id: "ready-\(pr.id)-\(Int(Date().timeIntervalSince1970))",
+                          title: "Ready for review: @\(pr.author)",
+                          subtitle: "\(pr.repoShortName) #\(pr.number)",
+                          body: pr.title, url: pr.url, imageURL: pr.authorAvatarURL)
         }
     }
 

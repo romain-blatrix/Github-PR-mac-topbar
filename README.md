@@ -41,6 +41,7 @@ If your organization enforces SAML single sign-on and you see an SSO error, open
 Gear icon › Settings:
 
 - **Repositories** (optional): `owner/repo` names, separated by commas. Each one gets a tab with all its open PRs. Your inbox and your own PRs work without any.
+- **Not ready for review**: labels (e.g. `wip, acme/web: do not review`) that mark a PR as not ready. A bare label applies to every repository; `owner/repo: label` applies to that repository only. Such PRs are treated like drafts: they leave your review inbox and "Needs review", and appear under "Drafts and on hold".
 - **Inbox**: include review requests sent to your teams, show your approved PRs as ready to merge.
 - **Notifications**: on or off for review requests, mentions, new reviews on your PRs, and CI or conflict changes.
 - **Menu bar**: what the number counts, and the ⌥⌘P shortcut.
@@ -66,6 +67,7 @@ Each row shows review status, reviewers, CI status, diff size and labels. Expand
 Native macOS notifications, each switchable in Settings:
 - review requested or re-requested, including requests sent to one of your teams
 - mentioned in a comment, including team handles like `@acme/web-core`
+- a draft, or a PR with a "not ready" label, becomes ready for review (in your followed repositories and inbox)
 - new review on one of your PRs: approved, changes requested or commented
 - CI failing, conflicts or ready to merge on your PRs
 

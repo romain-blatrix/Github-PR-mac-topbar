@@ -98,6 +98,11 @@ struct PullRequest: Identifiable, Hashable, Sendable {
     let reviewRequestedAt: [String: Date]
     /// Latest review per reviewer, including comment-only reviews.
     let reviewEvents: [ReviewEvent]
+    /// Carries one of the labels the user configured as "not ready for review". Set by the store.
+    var isHeld = false
+
+    /// A draft, or held back by a label: nobody should be asked to review it yet.
+    var isNotReady: Bool { isDraft || isHeld }
 
     /// Comments by people other than `login` posted after `date`.
     func newComments(since date: Date, excluding login: String) -> Int {
@@ -119,7 +124,7 @@ struct PullRequest: Identifiable, Hashable, Sendable {
     /// A PR where the viewer's review was asked for always counts.
     func needsReview(by login: String) -> Bool {
         if isReviewRequested(from: login) { return true }
-        return !isDraft && !isAuthored(by: login) && !isApproved && reviewDecision != .changesRequested
+        return !isNotReady && !isAuthored(by: login) && !isApproved && reviewDecision != .changesRequested
     }
 
     var isApproved: Bool {
@@ -128,6 +133,10 @@ struct PullRequest: Identifiable, Hashable, Sendable {
 
     func isAuthored(by login: String) -> Bool {
         author.caseInsensitiveCompare(login) == .orderedSame
+    }
+
+    func hasLabel(named name: String) -> Bool {
+        labels.contains { $0.name.caseInsensitiveCompare(name) == .orderedSame }
     }
 
     func isReviewRequested(from login: String) -> Bool {
@@ -142,7 +151,7 @@ struct PullRequest: Identifiable, Hashable, Sendable {
 
     /// Since when this PR has been waiting on reviewers: the oldest pending request, else its creation date.
     var waitingSince: Date? {
-        guard !isDraft, !isApproved else { return nil }
+        guard !isNotReady, !isApproved else { return nil }
         let keys = requestedUsers.map { "user:" + $0.lowercased() } + requestedTeams.map { "team:" + $0.lowercased() }
         return keys.compactMap { reviewRequestedAt[$0] }.min() ?? createdAt
     }
@@ -379,12 +388,12 @@ enum RepoGroup: Int, CaseIterable {
         case .awaiting: return "Awaiting review"
         case .changes: return "Changes requested"
         case .approved: return "Approved"
-        case .drafts: return "Drafts"
+        case .drafts: return "Drafts and on hold"
         }
     }
 
     static func of(_ pr: PullRequest, login: String) -> RepoGroup {
-        if pr.isDraft { return .drafts }
+        if pr.isNotReady { return .drafts }
         if pr.isReviewRequested(from: login) { return .needsYou }
         if pr.reviewDecision == .changesRequested { return .changes }
         if pr.isApproved { return .approved }

@@ -83,6 +83,16 @@ struct SettingsView: View {
                         .foregroundStyle(.secondary)
                 }
 
+                Section {
+                    TextField("Labels", text: $store.holdLabelsText, prompt: Text("wip, acme/web: do not review"))
+                } header: {
+                    Text("Not ready for review")
+                } footer: {
+                    Text("Optional. Separate with commas. A bare label applies to every repository; prefix it with a repository to scope it, as in acme/web: do not review. A PR with a matching label (case insensitive) is treated like a draft: it leaves your review inbox and \"Needs review\", and moves to the Drafts group.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
                 Section("Inbox") {
                     Toggle("Include review requests sent to my teams", isOn: $store.includeTeamRequests)
                     Toggle("Show my approved PRs as ready to merge", isOn: $store.includeReadyToMerge)
@@ -93,6 +103,7 @@ struct SettingsView: View {
                     Group {
                         Toggle("Review requested or re-requested", isOn: $store.notifyReviewRequests)
                         Toggle("Mentioned in a comment", isOn: $store.notifyMentions)
+                        Toggle("A draft or on-hold PR becomes ready for review", isOn: $store.notifyReadyForReview)
                         Toggle("Reply to a comment I wrote", isOn: $store.notifyReplies)
                         Toggle("Include requests and mentions for my teams", isOn: $store.notifyTeams)
                         Toggle("New review on my PRs", isOn: $store.notifyReviewsOnMyPRs)
